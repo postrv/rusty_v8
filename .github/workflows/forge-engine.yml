@@ -1,7 +1,7 @@
 name: Build Forge V8 candidate
 on:
   push:
-    branches: [codex/forgemax-v8-15.9.128.52]
+    branches: [codex/forgemax-v8-windows-preflight]
   workflow_dispatch:
 
 permissions:
@@ -14,14 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
           - os: windows-2022
             target: x86_64-pc-windows-msvc
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-          - os: macos-15
-            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     defaults:
@@ -63,6 +57,16 @@ jobs:
           assert version == '15.9.128.52', version
           print('V8', version)
           PY
+      - name: Fetch pinned Windows debug visualizers
+        if: runner.os == 'Windows'
+        run: |
+          revision=$(git rev-parse HEAD:tools/win)
+          curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
+            -o tools-win.tar.gz "https://chromium.googlesource.com/chromium/src/tools/win/+archive/$revision.tar.gz"
+          mkdir -p tools/win
+          tar -xzf tools-win.tar.gz -C tools/win
+          test -f tools/win/DebugVisualizers/BUILD.gn
+          rm tools-win.tar.gz
       - name: Install Rust
         run: rustup toolchain install 1.91.0 --profile minimal
       - name: Collect upstream notices
