@@ -4601,10 +4601,11 @@ struct WasmStreamingSharedPtr {
 static_assert(sizeof(WasmStreamingSharedPtr) <= 2 * sizeof(void*),
               "std::shared_ptr<v8::WasmStreaming> size mismatch");
 
-void v8__WasmStreaming__Unpack(v8::Isolate* isolate, const v8::Value& value,
-                               WasmStreamingSharedPtr* self) {
+void v8__WasmStreaming__UnpackFromCallback(
+    const v8::FunctionCallbackInfo<v8::Value>& info,
+    WasmStreamingSharedPtr* self) {
   new (self) WasmStreamingSharedPtr();
-  self->inner = v8::WasmStreaming::Unpack(isolate, ptr_to_local(&value));
+  self->inner = v8::WasmStreaming::Unpack(info.GetIsolate(), info.DataV2());
 }
 
 void v8__WasmStreaming__shared_ptr_DESTRUCT(WasmStreamingSharedPtr* self) {

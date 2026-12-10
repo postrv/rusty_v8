@@ -74,7 +74,7 @@ jobs:
           test -f tools/win/DebugVisualizers/BUILD.gn
           rm tools-win.tar.gz
       - name: Install Rust
-        run: rustup toolchain install 1.91.0 --profile minimal
+        run: rustup toolchain install 1.91.0 --profile minimal --component rustfmt
       - name: Collect upstream notices
         if: runner.os == 'Linux'
         run: python tools/forge-notices.py

@@ -523,11 +523,10 @@ where
     let info = unsafe { &*info };
     callback_scope!(unsafe scope, info);
     let args = FunctionCallbackArguments::from_function_callback_info(info);
-    let data = args.data();
     let zero = null_mut();
     let mut that = WasmStreamingSharedPtr([zero, zero]);
     unsafe {
-      v8__WasmStreaming__Unpack(scope.get_isolate_ptr(), &*data, &mut that);
+      v8__WasmStreaming__UnpackFromCallback(info, &mut that);
     };
     let source = args.get(0);
     let isolate = scope.thread_safe_handle();
@@ -537,9 +536,8 @@ where
 }
 
 unsafe extern "C" {
-  fn v8__WasmStreaming__Unpack(
-    isolate: *mut RealIsolate,
-    value: *const Value,
+  fn v8__WasmStreaming__UnpackFromCallback(
+    info: *const FunctionCallbackInfo,
     that: *mut WasmStreamingSharedPtr, // Out parameter.
   );
   fn v8__WasmStreaming__shared_ptr_DESTRUCT(this: *mut WasmStreamingSharedPtr);
