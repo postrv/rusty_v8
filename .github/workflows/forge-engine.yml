@@ -1,0 +1,120 @@
+name: Build Forge V8 candidate
+on:
+  push:
+    branches: [codex/forgemax-v8-15.9.128.52]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      V8_FROM_SOURCE: '1'
+      CARGO_INCREMENTAL: '0'
+      RUSTUP_TOOLCHAIN: '1.91.0'
+
+    steps:
+      - name: Set up Git
+        run: |
+          git config --global core.symlinks true
+          git config --global core.longpaths true
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Free space on the Linux runner
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+      - name: Fetch pinned source dependencies
+        run: |
+          for attempt in 1 2 3; do
+            git submodule update --init --depth=1 --recursive --jobs 3 && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 10
+          done
+          test "$(git -C build rev-parse HEAD)" = c87a6051a20b2e828eba9002f18c7eace6009428
+          test "$(git -C v8 rev-parse HEAD)" = 7c094d5e4ac55be0ff318469e98fdf9096a57e56
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          header = Path('v8/include/v8-version.h').read_text()
+          fields = ('MAJOR_VERSION', 'MINOR_VERSION', 'BUILD_NUMBER', 'PATCH_LEVEL')
+          version = '.'.join(re.search(r'^#define V8_' + f + r' (\d+)$', header, re.M)[1] for f in fields)
+          assert version == '15.9.128.52', version
+          print('V8', version)
+          PY
+      - name: Install Rust
+        run: rustup toolchain install 1.91.0 --profile minimal
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux libclang
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/llvm-archive.gpg >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/llvm-archive.gpg] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-21 main' | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-21-dev
+          echo 'LIBCLANG_PATH=/usr/lib/llvm-21/lib' >> "$GITHUB_ENV"
+      - name: Install macOS libclang
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm@21
+          echo "LIBCLANG_PATH=$(brew --prefix llvm@21)/lib" >> "$GITHUB_ENV"
+      - name: Build native archive and bindings
+        run: cargo build --release --features simdutf --locked --target "$TARGET" -vv
+      - name: Prepare native artifacts
+        run: |
+          mkdir -p dist
+          src="target/$TARGET/release/gn_out"
+          case "$TARGET" in
+            *windows*) lib=rusty_v8; ext=lib ;;
+            *) lib=librusty_v8; ext=a ;;
+          esac
+          gzip -n -9c "$src/obj/$lib.$ext" > "dist/${lib}_release_$TARGET.$ext.gz"
+          cp "$src/src_binding.rs" "dist/src_binding_release_$TARGET.rs"
+          python - <<'PYHASH'
+          from hashlib import sha256
+          from pathlib import Path
+          dest = Path('dist')
+          files = sorted(dest.iterdir())
+          with (dest / 'SHA256SUMS').open('w', encoding='utf-8', newline='\n') as manifest:
+              for path in files:
+                  with path.open('rb') as input_file:
+                      digest = sha256()
+                      for block in iter(lambda: input_file.read(1024 * 1024), b''):
+                          digest.update(block)
+                  manifest.write(f'{digest.hexdigest()}  {path.name}\n')
+          PYHASH
+          cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: v8-simdutf-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Install Rust test runner
+        uses: taiki-e/install-action@44b14700e94b27c0f43f0b00a5cb9ada9104dc73 # nextest
+      - name: Test Rust bindings
+        run: cargo nextest run --release --all-targets --features simdutf --locked --target "$TARGET" --no-fail-fast
