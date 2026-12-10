@@ -63,6 +63,16 @@ jobs:
           assert version == '15.9.128.52', version
           print('V8', version)
           PY
+      - name: Fetch pinned Windows debug visualizers
+        if: runner.os == 'Windows'
+        run: |
+          revision=$(git rev-parse HEAD:tools/win)
+          curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
+            -o tools-win.tar.gz "https://chromium.googlesource.com/chromium/src/tools/win/+archive/$revision.tar.gz"
+          mkdir -p tools/win
+          tar -xzf tools-win.tar.gz -C tools/win
+          test -f tools/win/DebugVisualizers/BUILD.gn
+          rm tools-win.tar.gz
       - name: Install Rust
         run: rustup toolchain install 1.91.0 --profile minimal
       - name: Collect upstream notices
@@ -93,7 +103,14 @@ jobs:
           brew install llvm@21
           echo "LIBCLANG_PATH=$(brew --prefix llvm@21)/lib" >> "$GITHUB_ENV"
       - name: Build native archive and bindings
-        run: cargo build --release --features simdutf --locked --target "$TARGET" -vv
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            NINJA=$(cygpath -w "$PWD/tools/forge-ninja.cmd")
+          else
+            NINJA="$PWD/tools/forge-ninja.py"
+          fi
+          export NINJA
+          cargo build --release --features simdutf --locked --target "$TARGET" -vv
       - name: Prepare native artifacts
         run: |
           mkdir -p dist

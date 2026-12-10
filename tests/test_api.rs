@@ -13004,12 +13004,12 @@ fn test_fast_calls_callback_options_data() {
     options: *mut fast_api::FastApiCallbackOptions,
   ) {
     let options = unsafe { &mut *options };
-    if !options.data.is_external() {
+    let Ok(data) = v8::Local::<v8::Value>::try_from(options.data) else {
       return;
-    }
-
-    let data =
-      unsafe { v8::Local::<v8::External>::cast_unchecked(options.data) };
+    };
+    let Ok(data) = v8::Local::<v8::External>::try_from(data) else {
+      return;
+    };
     let data = unsafe { &mut *(data.value() as *mut bool) };
     *data = true;
   }

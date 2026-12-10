@@ -33,7 +33,7 @@ def native_dependencies(project):
         if label in visited:
             continue
         visited.add(label)
-        pending.extend(targets[label]["deps"])
+        pending.extend(targets[label].get("deps", []))
     print("\n".join(sorted(visited)))
 
 

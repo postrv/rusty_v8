@@ -1,6 +1,6 @@
+use crate::Data;
 use crate::Isolate;
 use crate::Local;
-use crate::Value;
 use crate::binding::*;
 use crate::isolate::RealIsolate;
 use std::ffi::c_void;
@@ -162,8 +162,19 @@ bitflags::bitflags! {
 pub struct FastApiCallbackOptions<'a> {
   pub(crate) isolate: *mut RealIsolate,
   /// The `data` passed to the FunctionTemplate constructor, or `undefined`.
-  pub data: Local<'a, Value>,
+  pub data: Local<'a, Data>,
 }
+
+const _: () = {
+  assert!(
+    std::mem::size_of::<FastApiCallbackOptions>()
+      == 2 * std::mem::size_of::<usize>()
+  );
+  assert!(
+    std::mem::offset_of!(FastApiCallbackOptions, data)
+      == std::mem::size_of::<usize>()
+  );
+};
 
 impl<'a> FastApiCallbackOptions<'a> {
   pub unsafe fn isolate_unchecked(&self) -> &'a Isolate {

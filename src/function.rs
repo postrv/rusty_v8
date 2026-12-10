@@ -304,15 +304,21 @@ impl FunctionCallbackInfo {
   /// Returns the common callback entry values with a single C++ shim call.
   #[inline(always)]
   pub fn get_parts(&self) -> FunctionCallbackInfoParts<'_> {
+    self
+      .try_get_parts()
+      .expect("callback data is not a JavaScript value")
+  }
+
+  /// Returns `None` if a foreign caller supplied non-JavaScript callback data.
+  #[inline(always)]
+  pub fn try_get_parts(&self) -> Option<FunctionCallbackInfoParts<'_>> {
     let raw = unsafe { v8__FunctionCallbackInfo__GetParts(self) };
-    FunctionCallbackInfoParts {
+    Some(FunctionCallbackInfoParts {
       isolate: UnsafeRawIsolatePtr::from_real_ptr(raw.isolate),
       return_value: ReturnValue::from_raw(RawReturnValue(raw.return_value)),
-      data: unsafe {
-        Local::from_non_null(NonNull::new_unchecked(raw.data as *mut Value))
-      },
+      data: unsafe { Local::from_raw(raw.data) }?,
       length: raw.length,
-    }
+    })
   }
 
   #[inline(always)]
@@ -339,12 +345,8 @@ impl FunctionCallbackInfo {
   }
 
   #[inline(always)]
-  pub(crate) fn data(&self) -> Local<'_, Value> {
-    unsafe {
-      let ptr = v8__FunctionCallbackInfo__Data(self);
-      let nn = NonNull::new_unchecked(ptr as *mut Value);
-      Local::from_non_null(nn)
-    }
+  pub(crate) fn try_data(&self) -> Option<Local<'_, Value>> {
+    unsafe { Local::from_raw(v8__FunctionCallbackInfo__Data(self)) }
   }
 
   #[inline(always)]
@@ -443,7 +445,15 @@ impl<'s> FunctionCallbackArguments<'s> {
   /// Returns the data argument specified when creating the callback.
   #[inline(always)]
   pub fn data(&self) -> Local<'s, Value> {
-    self.data.unwrap_or_else(|| self.info.data())
+    self
+      .try_data()
+      .expect("callback data is not a JavaScript value")
+  }
+
+  /// Returns `None` if a foreign caller supplied non-JavaScript callback data.
+  #[inline(always)]
+  pub fn try_data(&self) -> Option<Local<'s, Value>> {
+    self.data.or_else(|| self.info.try_data())
   }
 
   /// The number of available arguments.
@@ -489,9 +499,15 @@ impl<'s> PropertyCallbackArguments<'s> {
   /// `IndexedPropertyHandlerConfiguration.`
   #[inline(always)]
   pub fn data(&self) -> Local<'s, Value> {
-    unsafe {
-      Local::from_raw(v8__PropertyCallbackInfo__Data(self.0)).unwrap_unchecked()
-    }
+    self
+      .try_data()
+      .expect("callback data is not a JavaScript value")
+  }
+
+  /// Returns `None` if a foreign caller supplied non-JavaScript callback data.
+  #[inline(always)]
+  pub fn try_data(&self) -> Option<Local<'s, Value>> {
+    unsafe { Local::from_raw(v8__PropertyCallbackInfo__Data(self.0)) }
   }
 
   /// Returns `true` if the intercepted function should throw if an error

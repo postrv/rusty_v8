@@ -104,6 +104,11 @@ static_assert(sizeof(v8::Location) == sizeof(int) * 2,
 static_assert(sizeof(v8::SnapshotCreator) == sizeof(size_t) * 1,
               "SnapshotCreator size mismatch");
 
+static_assert(sizeof(v8::FastApiCallbackOptions) == 2 * sizeof(void*),
+              "FastApiCallbackOptions size mismatch");
+static_assert(alignof(v8::FastApiCallbackOptions) == alignof(void*),
+              "FastApiCallbackOptions alignment mismatch");
+
 static_assert(sizeof(v8::CFunction) == sizeof(size_t) * 2,
               "CFunction size mismatch");
 
@@ -1745,13 +1750,13 @@ void v8__ObjectTemplate__SetNamedPropertyHandler(
 }
 
 void v8__ObjectTemplate__SetIndexedPropertyHandler(
-    const v8::ObjectTemplate& self, v8::IndexedPropertyGetterCallbackV2 getter,
+    const v8::ObjectTemplate& self, v8::IndexedPropertyGetterCallback getter,
     v8::IndexedPropertySetterCallback setter,
-    v8::IndexedPropertyQueryCallbackV2 query,
-    v8::IndexedPropertyDeleterCallbackV2 deleter,
+    v8::IndexedPropertyQueryCallback query,
+    v8::IndexedPropertyDeleterCallback deleter,
     v8::IndexedPropertyEnumeratorCallback enumerator,
     v8::IndexedPropertyDefinerCallback definer,
-    v8::IndexedPropertyDescriptorCallbackV2 descriptor,
+    v8::IndexedPropertyDescriptorCallback descriptor,
     const v8::Value* data_or_null, v8::PropertyHandlerFlags flags) {
   ptr_to_local(&self)->SetHandler(v8::IndexedPropertyHandlerConfiguration(
       getter, setter, query, deleter, enumerator, definer, descriptor,
@@ -2970,20 +2975,26 @@ v8::Isolate* v8__FunctionCallbackInfo__GetIsolate(
   return self.GetIsolate();
 }
 
+// Rust's Value accessors report foreign non-JavaScript callback data as None.
+static const v8::Value* callback_data_value(v8::Local<v8::Data> data) {
+  if (data.IsEmpty() || !data->IsValue()) return nullptr;
+  return *data.As<v8::Value>();
+}
+
 function_callback_info_parts_t v8__FunctionCallbackInfo__GetParts(
     const v8::FunctionCallbackInfo<v8::Value>& self) {
   v8::ReturnValue<v8::Value> rv = self.GetReturnValue();
   return {
       self.GetIsolate(),
       *reinterpret_cast<void**>(&rv),
-      local_to_ptr(self.Data()),
+      callback_data_value(self.DataV2()),
       self.Length(),
   };
 }
 
 const v8::Value* v8__FunctionCallbackInfo__Data(
     const v8::FunctionCallbackInfo<v8::Value>& self) {
-  return local_to_ptr(self.Data());
+  return callback_data_value(self.DataV2());
 }
 
 const v8::Value* v8__FunctionCallbackInfo__NewTarget(
@@ -3024,7 +3035,7 @@ v8::Isolate* v8__PropertyCallbackInfo__GetIsolate(
 
 const v8::Value* v8__PropertyCallbackInfo__Data(
     const v8::PropertyCallbackInfo<v8::Value>& self) {
-  return local_to_ptr(self.Data());
+  return callback_data_value(self.DataV2());
 }
 
 const v8::Object* v8__PropertyCallbackInfo__Holder(
