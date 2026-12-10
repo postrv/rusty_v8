@@ -10327,7 +10327,8 @@ fn wasm_streaming_callback() {
       .compileStreaming("https://example.com")
       .then(result => globalThis.result = result);
   "#;
-  eval(scope, script).unwrap();
+  let promise: v8::Local<v8::Promise> =
+    eval(scope, script).unwrap().try_into().unwrap();
   assert!(scope.has_pending_background_tasks());
 
   let global = context.global(scope);
@@ -10345,6 +10346,22 @@ fn wasm_streaming_callback() {
   assert!(global.get(scope, name).unwrap().is_null());
 
   ws.finish();
+
+  // Finishing the input can post a foreground task to settle the promise.
+  let platform = v8::V8::get_current_platform();
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while promise.state() == v8::PromiseState::Pending
+    || scope.has_pending_background_tasks()
+  {
+    assert!(
+      std::time::Instant::now() < deadline,
+      "Wasm streaming compilation did not finish"
+    );
+    if !v8::Platform::pump_message_loop(&platform, scope, false) {
+      std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+  }
+  assert_eq!(promise.state(), v8::PromiseState::Fulfilled);
   assert!(!scope.has_pending_background_tasks());
 
   let result = global.get(scope, name).unwrap();
@@ -10371,7 +10388,7 @@ fn wasm_streaming_callback() {
   // We did not set wasm resolve callback so V8 uses the default one that
   // runs microtasks automatically.
   while v8::Platform::pump_message_loop(
-    &v8::V8::get_current_platform(),
+    &platform,
     scope,
     false, // don't block if there are no tasks
   ) {}

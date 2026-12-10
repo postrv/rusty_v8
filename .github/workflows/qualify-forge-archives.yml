@@ -1,0 +1,67 @@
+name: Qualify the four Forge V8 archives
+on:
+  push:
+    branches: [codex/qualify-forge-15.9.128.52]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  qualify:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.91.0
+      CARGO_INCREMENTAL: '0'
+      BUILD_RUN: '48459988539'
+      BUILD_REVISION: 567b452f5f2b3654f0c25dd6ff8b506fa9b10439
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify unchanged production source
+        run: |
+          git merge-base --is-ancestor "$BUILD_REVISION" HEAD
+          git diff --exit-code "$BUILD_REVISION" HEAD -- . \
+            ':(exclude)tests/test_api.rs' ':(exclude).github/workflows/qualify-forge-archives.yml' \
+            ':(exclude)tools/qualify-forge-archive.py'
+          git diff --stat "$BUILD_REVISION" HEAD
+          test -z "${V8_FROM_SOURCE:-}"
+      - name: Fetch test ICU data
+        run: git submodule update --init --depth=1 -- third_party/icu
+      - name: Install Rust
+        run: rustup toolchain install 1.91.0 --profile minimal
+      - uses: taiki-e/install-action@44b14700e94b27c0f43f0b00a5cb9ada9104dc73 # nextest
+      - name: Verify native archive and generated bindings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/qualify-forge-archive.py
+      - name: Run WebAssembly streaming regression repeatedly
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "WebAssembly streaming regression run $attempt"
+            cargo nextest run --release --all-targets --features simdutf --locked \
+              --target "$TARGET" -E 'test(wasm_streaming_callback)'
+          done
+      - name: Run the full Rust binding suite using the verified archive
+        run: cargo nextest run --release --all-targets --features simdutf --locked --target "$TARGET" --no-fail-fast
